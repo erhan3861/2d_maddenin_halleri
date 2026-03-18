@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Universal Whiteboard Engine</title>
+    <style>
+        :root {
+            --primary: #2980b9; --text: #2c3e50; --bg: #ecf0f1;
+            --draw-main: #333; --draw-accent: #e74c3c;
+        }
+        body { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: var(--bg); font-family: 'Segoe UI', sans-serif; }
+        
+        /* Whiteboard Alanı */
+        .whiteboard { position: relative; width: 800px; height: 500px; background: white; border: 10px solid #34495e; border-radius: 10px; box-shadow: 0 20px 40px rgba(0,0,0,0.15); overflow: hidden; }
+        
+        #hand { position: absolute; width: 80px; z-index: 100; pointer-events: none; transition: transform 0.1s linear; margin-left: -5px; margin-top: -65px; opacity: 0; }
+        
+        svg { width: 100%; height: 100%; }
+        path { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+        
+        /* Dinamik Renk Sınıfları */
+        .main { stroke: var(--draw-main); }
+        .accent { stroke: var(--draw-accent); stroke-width: 5; }
+        .detail { stroke: #95a5a6; stroke-width: 2; }
+
+        /* Bilgi Paneli */
+        .info-panel { position: absolute; top: 20px; right: 20px; width: 280px; padding: 20px; background: rgba(255,255,255,0.95); border-radius: 8px; border-right: 6px solid var(--primary); box-shadow: -5px 5px 15px rgba(0,0,0,0.05); }
+        .info-panel h2 { margin: 0 0 10px 0; color: var(--primary); font-size: 1.2rem; }
+        .info-panel p { margin: 0; font-size: 0.95rem; color: var(--text); line-height: 1.4; }
+        
+        .start-btn { margin-top: 20px; padding: 12px 40px; background: var(--primary); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="whiteboard">
+    <img id="hand" src="https://img.icons8.com/color/96/hand-with-pen.png" alt="Hand">
+    <svg id="canvas"><g id="draw-layer"></g></svg>
+    
+    <div class="info-panel" id="ui-panel">
+        <h2 id="step-title">Hoş Geldiniz</h2>
+        <p id="step-desc">Animasyonu başlatmak için butona basın.</p>
+    </div>
+</div>
+
+<button class="start-btn" onclick="startEngine()">Animasyonu Başlat</button>
+
+<script>
+    // --- AI'DAN GELECEK STANDART VERİ YAPISI ---
+    const presentationData = [
+    {
+        title: "1. KATI HALİ",
+        desc: "Tanecikler birbirine çok yakındır ve düzenlidir. Sadece bulundukları yerde titreşim hareketi yaparlar. Belirli bir şekilleri ve hacimleri vardır.",
+        drawings: [
+            { class: "main", d: "M300,200 L500,200 L500,400 L300,400 Z" }, // Küp çerçeve
+            { class: "accent", d: "M320,220 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M350,220 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M380,220 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" }, // Üst sıra atomlar
+            { class: "accent", d: "M320,250 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M350,250 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M380,250 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" }  // Alt sıra atomlar
+        ]
+    },
+    {
+        title: "2. SIVI HALİ",
+        desc: "Tanecikler arası boşluk katılara göre daha fazladır. Tanecikler birbirleri üzerinden kayarak hareket edebilir (akışkanlık). Konuldukları kabın şeklini alırlar.",
+        drawings: [
+            { class: "main", d: "M300,150 L300,400 L500,400 L500,150" }, // Bardak/Kap
+            { class: "detail", d: "M300,250 Q400,230 500,250" }, // Su seviyesi
+            { class: "accent", d: "M330,350 m-10,0 a10,10 0 1,0 20,0 M380,370 m-10,0 a10,10 0 1,0 20,0 M440,340 m-10,0 a10,10 0 1,0 20,0" } // Dağınık atomlar
+        ]
+    },
+    {
+        title: "3. GAZ HALİ",
+        desc: "Tanecikler arasındaki boşluk en fazladır. Tanecikler bağımsız ve hızlı hareket ederler. Belirli bir şekil ve hacimleri yoktur, bulundukları kabı tamamen doldururlar.",
+        drawings: [
+            { class: "main", d: "M250,150 m-50,0 a50,50 0 1,0 100,0 a50,50 0 1,0 -100,0" }, // Balon çerçeve
+            { class: "accent", d: "M230,140 L240,130 M270,160 L280,170" }, // Hareket çizgileri
+            { class: "detail", d: "M240,150 m-5,0 a5,5 0 1,0 10,0 M260,130 m-5,0 a5,5 0 1,0 10,0 M220,170 m-5,0 a5,5 0 1,0 10,0" } // Serbest atomlar
+        ]
+    },
+    {
+        title: "4. PLAZMA HALİ",
+        desc: "Maddenin en yüksek enerjili halidir. Gaz halindeki maddeye enerji verildiğinde atomlar iyonlaşır. Şimşek, yıldızlar ve floresan lambalar buna örnektir.",
+        drawings: [
+            { class: "accent", d: "M400,100 L380,250 L420,220 L400,400" }, // Şimşek figürü
+            { class: "detail", d: "M350,150 m-5,0 a5,5 0 1,0 10,0 M450,250 m-5,0 a5,5 0 1,0 10,0" }, // İyonize parçacıklar
+            { class: "main", d: "M380,100 Q420,50 450,120 T380,100" } // Enerji halkası
+        ]
+    },
+    {
+        title: "5. HAL DEĞİŞİMİ (Özet)",
+        desc: "Madde ısı alarak veya vererek bir halden diğerine geçebilir. Erime, buharlaşma, donma ve yoğuşma bu döngünün parçalarıdır.",
+        drawings: [
+            { class: "main", d: "M200,250 L350,250" }, // Katıdan Sıvıya ok
+            { class: "accent", d: "M340,245 L350,250 L340,255" }, // Ok ucu
+            { class: "detail", d: "M250,230 L300,230" }, // Isı girişi simgesi
+            { class: "main", d: "M450,250 L600,250" }, // Sıvıdan Gaza ok
+            { class: "accent", d: "M590,245 L600,250 L590,255" } // Ok ucu 2
+        ]
+    }
+];
+
+    const layer = document.getElementById('draw-layer');
+    const hand = document.getElementById('hand');
+    const titleEl = document.getElementById('step-title');
+    const descEl = document.getElementById('step-desc');
+
+    async function animatePath(drawing) {
+        return new Promise(resolve => {
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("d", drawing.d);
+            path.setAttribute("class", drawing) // Eğer drawing bir string ise hata verir, nesne olmalı
+            path.classList.add(drawing.class);
+            layer.appendChild(path);
+
+            const length = path.getTotalLength();
+            path.style.strokeDasharray = length;
+            path.style.strokeDashoffset = length;
+
+            let start = null;
+            const speed = 2000; // Çizim hızı (ms)
+
+            function frame(now) {
+                if (!start) start = now;
+                const progress = Math.min((now - start) / speed, 1);
+                
+                path.style.strokeDashoffset = length * (1 - progress);
+                const pt = path.getPointAtLength(progress * length);
+                hand.style.left = pt.x + 'px';
+                hand.style.top = pt.y + 'px';
+
+                if (progress < 1) requestAnimationFrame(frame);
+                else resolve();
+            }
+            requestAnimationFrame(frame);
+        });
+    }
+
+    async function startEngine() {
+        hand.style.opacity = "1";
+        
+        for (const step of presentationData) {
+            // Slayt Hazırlığı
+            layer.innerHTML = ''; 
+            titleEl.innerText = step.title;
+            descEl.innerText = step.desc;
+
+            // Çizimleri Sırayla Yap
+            for (const drawing of step.drawings) {
+                await animatePath(drawing);
+            }
+
+            // Adım Arası Bekleme (Fasıla)
+            hand.style.opacity = "0.3";
+            await new Promise(r => setTimeout(r, 2500));
+            hand.style.opacity = "1";
+        }
+        
+        hand.style.opacity = "0";
+        titleEl.innerText = "Sunum Bitti";
+        descEl.innerText = "Tüm adımlar başarıyla gösterildi.";
+    }
+</script>
+
+</body>
+</html>
